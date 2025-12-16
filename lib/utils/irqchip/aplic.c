@@ -6,6 +6,7 @@
  *
  * Authors:
  *   Anup Patel <anup.patel@wdc.com>
+ *   Dave (Divyang) Patel <dave.patel@riscstar.com>
  */
 
 #include <sbi/riscv_io.h>
@@ -115,6 +116,15 @@
 #define APLIC_DISABLE_ITHRESHOLD	1
 #define APLIC_ENABLE_ITHRESHOLD		0
 
+
+static unsigned long aplic_ptr_offset;
+
+#define aplic_get_hart_data_ptr(__scratch)                               \
+        sbi_scratch_read_type((__scratch), void *, aplic_ptr_offset)
+
+#define aplic_set_hart_data_ptr(__scratch, __aplic)                       \
+        sbi_scratch_write_type((__scratch), void *, aplic_ptr_offset, (__aplic))
+
 static void aplic_writel_msicfg(struct aplic_msicfg_data *msicfg,
 				void *msicfgaddr, void *msicfgaddrH)
 {
@@ -165,6 +175,84 @@ static int aplic_check_msicfg(struct aplic_msicfg_data *msicfg)
 	return 0;
 }
 
+/* ------------------------------------------------------------ */
+/* S-Mode Enable delivery for a HART (IDC) */
+/* ------------------------------------------------------------ */
+void aplic_s_idc_enable_hart(const struct aplic_data *aplic, u32 hart_index)
+{
+	/* Set IRQ target hart index and priority to 1 */
+	writel(APLIC_DEFAULT_PRIORITY, (void *)(aplic->addr + APLIC_TARGET_BASE + (hart_index * sizeof(u32))));
+}
+
+/* ------------------------------------------------------------ */
+/* S-Mode ISR APLIC IDC */
+/* ------------------------------------------------------------ */
+static void aplic_s_isr_handle(const struct aplic_data *aplic, u32 hartindex)
+{
+	writel(APLIC_ENABLE_IDELIVERY, (void *)(aplic->addr + APLIC_IDC_BASE +
+			  hartindex * APLIC_IDC_SIZE + APLIC_IDC_IDELIVERY));
+
+	aplic_s_idc_enable_hart(aplic, hartindex);
+}
+
+/* ------------------------------------------------------------ */
+/* M-mode ISR draining APLIC IDC (claim/complete) */
+/* ------------------------------------------------------------ */
+static int aplic_m_isr_handle(const struct aplic_data *aplic, u32 hartindex)
+{
+	int irq;
+
+	/* Claim interrupt */
+        irq = readl((void *)(aplic->addr + APLIC_IDC_BASE +
+                          hartindex * APLIC_IDC_SIZE + APLIC_IDC_CLAIMI));
+	if (!irq)
+		return SBI_EINVAL;
+
+        // handle the m-mode irq here
+
+	/* Complete interrupt */
+        writel(irq, (void *)(aplic->addr + + APLIC_IDC_BASE +
+                          hartindex * APLIC_IDC_SIZE + APLIC_IDC_CLAIMI));
+
+	return 0;
+}
+
+/* ------------------------------------------------------------ */
+/* IRQ handler (signature mandated by OpenSBI) */
+/* ------------------------------------------------------------ */
+static int aplic_ext_irq(void)
+{	int ret;
+	struct sbi_scratch *scratch = sbi_scratch_thishart_ptr();
+	const struct aplic_data *aplic = aplic_get_hart_data_ptr(scratch);
+	u32 hartindex = current_hartindex();
+
+	if (!aplic)
+		return SBI_EINVAL;
+
+	if (hartindex >= aplic->num_idc)
+		return SBI_EINVAL;
+
+	s16 m_mode_cntx = aplic->context_map[hartindex][APLIC_M_CONTEXT];
+	s16 s_mode_cntx = aplic->context_map[hartindex][APLIC_S_CONTEXT];
+
+	if (m_mode_cntx > -1) {
+		ret = aplic_m_isr_handle(aplic, hartindex);
+		if (ret)
+			return ret;
+	}
+
+	if (s_mode_cntx > -1) {
+		aplic_s_isr_handle(aplic, hartindex);
+	}
+
+	return 0;
+}
+
+static struct sbi_irqchip_device aplic_irqchip = {
+	//.name       = "riscv-aplic",
+	.irq_handle = aplic_ext_irq,
+};
+
 int aplic_cold_irqchip_init(struct aplic_data *aplic)
 {
 	int rc;
@@ -177,6 +265,13 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 	    !aplic->num_source || APLIC_MAX_SOURCE <= aplic->num_source ||
 	    APLIC_MAX_IDC <= aplic->num_idc)
 		return SBI_EINVAL;
+
+        if (!aplic_ptr_offset) {
+                aplic_ptr_offset = sbi_scratch_alloc_type_offset(void *);
+                if (!aplic_ptr_offset)
+                        return SBI_ENOMEM;
+        }
+
 	if (aplic->targets_mmode && aplic->has_msicfg_mmode) {
 		rc = aplic_check_msicfg(&aplic->msicfg_mmode);
 		if (rc)
@@ -202,10 +297,18 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 		writel(0, (void *)(aplic->addr + APLIC_SOURCECFG_BASE +
 			  (i - 1) * sizeof(u32)));
 		/* Set IRQ target hart index and priority to 1 */
-		writel(APLIC_DEFAULT_PRIORITY, (void *)(aplic->addr +
-						APLIC_TARGET_BASE +
-						(i - 1) * sizeof(u32)));
+		//writel(APLIC_DEFAULT_PRIORITY, (void *)(aplic->addr +
+		//				APLIC_TARGET_BASE +
+		//				(i - 1) * sizeof(u32)));
 	}
+
+	sbi_for_each_hartindex(h) {
+                if (aplic->context_map[h][APLIC_M_CONTEXT] < 0 &&
+                    aplic->context_map[h][APLIC_S_CONTEXT] < 0)
+                        continue;
+
+		aplic_set_hart_data_ptr(sbi_hartindex_to_scratch(h), aplic);
+        }
 
 	/* Configure IRQ delegation */
 	first_deleg_irq = -1U;
@@ -233,6 +336,9 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 				(void *)(aplic->addr + APLIC_SOURCECFG_BASE +
 				(j - 1) * sizeof(u32)));
 	}
+
+	/* Enable domain in direct (wired) mode */
+	writel(APLIC_DOMAINCFG_IE, (void *)(aplic->addr + APLIC_DOMAINCFG));
 
 	/* Default initialization of IDC structures */
 	for (i = 0; i < aplic->num_idc; i++) {
@@ -275,6 +381,7 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 			return rc;
 	}
 
+	aplic->irqchip = aplic_irqchip;
 	/* Register irqchip device */
 	sbi_irqchip_add_device(&aplic->irqchip);
 

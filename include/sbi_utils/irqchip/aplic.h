@@ -44,7 +44,11 @@ struct aplic_data {
 	bool has_msicfg_smode;
 	struct aplic_msicfg_data msicfg_smode;
 	struct aplic_delegate_data delegate[APLIC_MAX_DELEGATE];
+	s16 context_map[][2];
 };
+
+#define APLIC_M_CONTEXT                  0
+#define APLIC_S_CONTEXT                  1
 
 int aplic_cold_irqchip_init(struct aplic_data *aplic);
 
