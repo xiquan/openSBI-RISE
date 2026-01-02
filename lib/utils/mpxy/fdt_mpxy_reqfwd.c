@@ -203,7 +203,7 @@ static int mpxy_reqfwd_init(const void *fdt, int nodeoff,
 	struct mpxy_reqfwd *reqfwd;
 	const fdt32_t *val;
 	u32 channel_id, hartid;
-	int rc, len;
+	int rc, len, cpu_offset;
 
 	/* Allocate context for Request Forward */
 	reqfwd = sbi_zalloc(sizeof(*reqfwd));
@@ -216,14 +216,17 @@ static int mpxy_reqfwd_init(const void *fdt, int nodeoff,
 	else
 		sbi_panic("Failed to get riscv,sbi-mpxy-channel-id");
 
-	val = fdt_getprop(fdt, nodeoff, "test,owner-hartid", &len);
-	if (len > 0 && val)
-		hartid = fdt32_to_cpu(*val);
-	else
-		sbi_panic("Failed to get test,owner-hartid");
+	/* Get parent CPU node to extract hartid from its reg property */
+	cpu_offset = fdt_parent_offset(fdt, nodeoff);
+	if (cpu_offset < 0)
+		sbi_panic("Failed to get parent CPU node");
 
-	reqfwd->channel.channel_id = channel_id;
+	rc = fdt_parse_hart_id(fdt, cpu_offset, &hartid);
+	if (rc)
+		sbi_panic("Failed to parse hartid from parent CPU node");
+
 	reqfwd->hartid = hartid;
+	reqfwd->channel.channel_id = channel_id;
 	reqfwd->channel.read_attributes = mpxy_reqfwd_read_attributes;
 	reqfwd->channel.send_message_with_response =
 		mpxy_reqfwd_send_message_withresp;

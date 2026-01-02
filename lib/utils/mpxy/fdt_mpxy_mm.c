@@ -171,30 +171,60 @@ static int mpxy_mm_init(const void *fdt, int nodeoff,
 	struct mpxy_mm *mm;
 	const fdt32_t *val;
 	u32 channel_id, reqfwd_channel_id, hartid;
-	int rc, len;
+	int rc, len, cpu_offset, sibling_offset;
+	bool found_reqfwd = false;
 
 	/* Allocate context for Request Forward */
 	mm = sbi_zalloc(sizeof(*mm));
 	if (!mm)
 		return SBI_ENOMEM;
 
+	/* DT example:
+	 * cpu0: cpu@0 {
+	 *     reg = <0x0>;  // hartid = 0
+	 *     ...
+	 *     rpmi_mm_0 {
+	 *         compatible = "riscv,sbi-mpxy-mm";
+	 *         riscv,sbi-mpxy-channel-id = <0x0>;
+	 *         opensbi-domain-instance = <&tdomain>;
+	 *     };
+	 *     rpmi_reqfwd_0 {
+	 *         compatible = "riscv,sbi-mpxy-reqfwd";
+	 *         riscv,sbi-mpxy-channel-id = <0x10>;
+	 *     };
+	 * };
+	 */
 	val = fdt_getprop(fdt, nodeoff, "riscv,sbi-mpxy-channel-id", &len);
 	if (len > 0 && val)
 		channel_id = fdt32_to_cpu(*val);
 	else
 		sbi_panic("Failed to get riscv,sbi-mpxy-channel-id");
 
-	val = fdt_getprop(fdt, nodeoff, "test,owner-hartid", &len);
-	if (len > 0 && val)
-		hartid = fdt32_to_cpu(*val);
-	else
-		sbi_panic("Failed to get test,owner-hartid");
+	/* Get parent CPU node to extract hartid from its reg property */
+	cpu_offset = fdt_parent_offset(fdt, nodeoff);
+	if (cpu_offset < 0)
+		sbi_panic("Failed to get parent CPU node");
 
-	val = fdt_getprop(fdt, nodeoff, "test,reqfwd-channel-id", &len);
-	if (len > 0 && val)
-		reqfwd_channel_id = fdt32_to_cpu(*val);
-	else
-		sbi_panic("Failed to get test,reqfwd-channel-id");
+	rc = fdt_parse_hart_id(fdt, cpu_offset, &hartid);
+	if (rc)
+		sbi_panic("Failed to parse hartid from parent CPU node");
+
+	/* Find sibling rpmi_reqfwd node to get reqfwd channel id */
+	fdt_for_each_subnode(sibling_offset, fdt, cpu_offset) {
+		if (!fdt_node_check_compatible(fdt, sibling_offset,
+					       "riscv,sbi-mpxy-reqfwd")) {
+			val = fdt_getprop(fdt, sibling_offset,
+					  "riscv,sbi-mpxy-channel-id", &len);
+			if (len > 0 && val) {
+				reqfwd_channel_id = fdt32_to_cpu(*val);
+				found_reqfwd = true;
+				break;
+			}
+		}
+	}
+
+	if (!found_reqfwd)
+		sbi_panic("Failed to find reqfwd channel id");
 
 	mm->hartid = hartid;
 	mm->reqfwd_channel_id = reqfwd_channel_id;
