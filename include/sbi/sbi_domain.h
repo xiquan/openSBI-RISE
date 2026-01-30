@@ -213,10 +213,10 @@ struct sbi_domain {
 	bool system_reset_allowed;
 	/** Is domain allowed to suspend the system */
 	bool system_suspend_allowed;
+	/** Whether to notify S-mode via SEIP for VIRQ couriering */
+	bool virq_seip_notify;
 	/** Identifies whether to include the firmware region */
 	bool fw_region_inited;
-	/** Allow M-mode to notify S-mode via mip.SEIP */
-	bool virq_seip_notify;
 	/** per-domain wired-IRQ courier state */
 	void *virq_priv;
 };
