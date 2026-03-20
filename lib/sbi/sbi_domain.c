@@ -718,6 +718,24 @@ int sbi_domain_register(struct sbi_domain *dom,
 		return rc;
 	}
 
+	/* Init per-domain floating context */
+	rc = sbi_fp_domain_init(dom);
+	if (rc) {
+		sbi_printf("%s: fp init failed for %s (error %d)\n",
+			   __func__, dom->name, rc);
+		sbi_list_del(&dom->node);
+		return rc;
+	}
+
+	/* Init per-domain vector context */
+	rc = sbi_vector_domain_init(dom);
+	if (rc) {
+		sbi_printf("%s: vec init failed for %s (error %d)\n",
+			__func__, dom->name, rc);
+		sbi_list_del(&dom->node);
+		return rc;
+	}
+
 	return 0;
 }
 

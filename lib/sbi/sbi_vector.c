@@ -15,6 +15,8 @@
 #include <sbi/sbi_hart.h>
 #include <sbi/sbi_error.h>
 #include <sbi/sbi_console.h>
+#include <sbi/sbi_scratch.h>
+#include <sbi/sbi_heap.h>
 
 #ifdef OPENSBI_CC_SUPPORT_VECTOR
 
@@ -123,8 +125,11 @@ void sbi_vector_restore(const struct sbi_vector_context *src)
 #undef WRITE_CSR
 }
 
-int sbi_vector_domain_init(void)
+int sbi_vector_domain_init(struct sbi_domain *dom)
 {
+	if (!dom)
+		return SBI_EINVAL;
+
 	csr_set(CSR_MSTATUS, MSTATUS_VS);
 	ulong vlenb = vector_vlenb();
 
@@ -134,7 +139,28 @@ int sbi_vector_domain_init(void)
 	}
 
 	csr_clear(CSR_MSTATUS, MSTATUS_VS);
+
+	if (dom->vec_ctx)
+		return SBI_OK;
+
+	struct sbi_vector_context *v;
+	v = sbi_zalloc(sizeof(*v));
+
+	if (!v) {
+		sbi_printf("vector alloc failed\n");
+		return SBI_ENOMEM;
+	}
+
 	return SBI_OK;
+}
+
+void sbi_vector_domain_exit(struct sbi_domain *dom)
+{
+       if (!dom || !dom->vec_ctx)
+               return;
+
+       sbi_free(dom->vec_ctx);
+       dom->vec_ctx = NULL;
 }
 
 #else
@@ -150,6 +176,12 @@ void sbi_vector_restore(const struct sbi_vector_context *src)
 int sbi_vector_domain_init(void)
 {
 	return SBI_OK;
+}
+
+void sbi_vector_domain_exit(struct sbi_domain *dom)
+{
+	(void) dom;
+	return;
 }
 
 #endif /* OPENSBI_CC_SUPPORT_VECTOR */

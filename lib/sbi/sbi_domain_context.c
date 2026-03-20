@@ -18,6 +18,8 @@
 #include <sbi/sbi_domain_context.h>
 #include <sbi/sbi_platform.h>
 #include <sbi/sbi_trap.h>
+#include <sbi/sbi_vector.h>
+#include <sbi/sbi_fp.h>
 
 /** Context representation for a hart within a domain */
 struct hart_context {
@@ -164,6 +166,14 @@ static int switch_to_next_domain_context(struct hart_context *ctx,
 		ctx->senvcfg	= csr_swap(CSR_SENVCFG, dom_ctx->senvcfg);
 	if (sbi_hart_has_extension(scratch, SBI_HART_EXT_SSQOSID))
 		ctx->srmcfg	= csr_swap(CSR_SRMCFG, dom_ctx->srmcfg);
+
+	/* Make sure FS and VS is on before context switch */
+	csr_set(CSR_MSTATUS, MSTATUS_FS | MSTATUS_VS);
+
+	sbi_fp_save(current_dom->fp_ctx);
+	sbi_fp_restore(target_dom->fp_ctx);
+	sbi_vector_save(current_dom->vec_ctx);
+	sbi_vector_restore(target_dom->vec_ctx);
 
 	/* Save current trap state and restore target domain's trap state */
 	trap_ctx = sbi_trap_get_context(scratch);
@@ -383,5 +393,11 @@ int sbi_domain_context_init(void)
 
 void sbi_domain_context_deinit(void)
 {
+	struct sbi_domain *dom;
+	sbi_domain_for_each(dom) {
+		sbi_vector_domain_exit(dom);
+		sbi_fp_domain_exit(dom);
+	}
+
 	sbi_domain_unregister_data(&dcpriv);
 }

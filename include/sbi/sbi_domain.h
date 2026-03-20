@@ -16,6 +16,8 @@
 #include <sbi/sbi_hartmask.h>
 #include <sbi/sbi_domain_context.h>
 #include <sbi/sbi_domain_data.h>
+#include <sbi/sbi_vector.h>
+#include <sbi/sbi_fp.h>
 
 struct sbi_scratch;
 
@@ -219,6 +221,10 @@ struct sbi_domain {
 	bool fw_region_inited;
 	/** per-domain wired-IRQ courier state */
 	void *virq_priv;
+	/** per-domain vector context state */
+	struct sbi_vector_context *vec_ctx;
+	/** per-domain floating point context state */
+	struct sbi_fp_context *fp_ctx;
 };
 
 /** The root domain instance */

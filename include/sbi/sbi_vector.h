@@ -24,7 +24,8 @@ struct sbi_vector_context {
 
 void sbi_vector_save(struct sbi_vector_context *dst);
 void sbi_vector_restore(const struct sbi_vector_context *src);
-int sbi_vector_domain_init(void);
+int sbi_vector_domain_init(struct sbi_domain *dom);
+void sbi_vector_domain_exit(struct sbi_domain *dom);
 
 #endif //__SBI_VECTOR_H__
 

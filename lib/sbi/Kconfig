@@ -74,4 +74,8 @@ config SBI_ECALL_VIRQ
 	bool "VIRQ extension"
 	default y
 
+config SBI_MAX_VLENB
+       int "Vector VLENB size"
+       default 256
+
 endmenu
