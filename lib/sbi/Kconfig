@@ -69,4 +69,8 @@ config SBI_ECALL_SSE
 config SBI_ECALL_MPXY
 	bool "MPXY extension"
 	default y
+
+config SBI_MAX_VLENB
+	int "Vector VLENB size"
+	default 256
 endmenu
