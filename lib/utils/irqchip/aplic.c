@@ -395,6 +395,7 @@ static void aplic_hwirq_eoi(struct sbi_irqchip_device *chip, u32 hwirq)
 	writel(hwirq, idc + APLIC_CLRIPNUM);
 }
 
+#ifdef APLIC_QEMU_VIRQ_TEST
 static void aplic_set_target(struct sbi_irqchip_device *chip, u32 hwirq,
 			     u32 hart_idx)
 {
@@ -411,6 +412,7 @@ static void aplic_set_target(struct sbi_irqchip_device *chip, u32 hwirq,
 	writel(APLIC_ENABLE_IDELIVERY, (void *)(idc + APLIC_IDC_IDELIVERY));
 	writel(APLIC_ENABLE_ITHRESHOLD, (void *)(idc + APLIC_IDC_ITHRESHOLD));
 }
+#endif
 
 static int aplic_hwirq_setup(struct sbi_irqchip_device *chip, u32 hwirq)
 {

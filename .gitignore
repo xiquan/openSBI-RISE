@@ -20,3 +20,7 @@ install/
 tags
 cscope*
 *~
+out/
+0000-eager_context_switch.patch 0001-lib-sbi-Add-RISC-V-vector-context-save-restore-suppo.patch 0002-lib-sbi-Add-floating-point-context-save-restore-supp.patch 0003-include-sbi-scratch-Add-per-hart-FP-and-vector-conte.patch 0004-lib-sbi-trap-Save-restore-FP-and-vector-state-on-tra.patch
+0000-eager_context_switch.patch 0001-lib-sbi-Add-RISC-V-vector-context-save-restore-suppo.patch 0002-lib-sbi-Add-floating-point-context-save-restore-supp.patch 0003-include-sbi-scratch-Add-per-hart-FP-and-vector-conte.patch 0004-lib-sbi-trap-Save-restore-FP-and-vector-state-on-tra.patch
+*.patch
