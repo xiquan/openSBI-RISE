@@ -18,6 +18,9 @@
 #include <sbi/sbi_domain_context.h>
 #include <sbi/sbi_platform.h>
 #include <sbi/sbi_trap.h>
+#include <sbi/sbi_vector.h>
+#include <sbi/sbi_fp.h>
+
 
 /** Context representation for a hart within a domain */
 struct hart_context {
@@ -55,6 +58,11 @@ struct hart_context {
 	struct hart_context *prev_ctx;
 	/** Is context initialized and runnable */
 	bool initialized;
+
+	/** float context state */
+	struct sbi_fp_context fp_ctx;
+	/** vector context state */
+	struct sbi_vector_context *vec_ctx;
 };
 
 static struct sbi_domain_data dcpriv;
@@ -143,6 +151,15 @@ static int switch_to_next_domain_context(struct hart_context *ctx,
 	if (sbi_hart_has_extension(scratch, SBI_HART_EXT_SSQOSID))
 		ctx->srmcfg	= csr_swap(CSR_SRMCFG, dom_ctx->srmcfg);
 
+	/* Make sure FS and VS is on before context switch */
+	csr_set(CSR_MSTATUS, MSTATUS_FS | MSTATUS_VS);
+
+	/* Eager context switch F and V */
+	sbi_fp_save(&ctx->fp_ctx);
+	sbi_fp_restore(&dom_ctx->fp_ctx);
+	sbi_vector_save(ctx->vec_ctx);
+	sbi_vector_restore(dom_ctx->vec_ctx);
+
 	/* Save current trap state and restore target domain's trap state */
 	trap_ctx = sbi_trap_get_context(scratch);
 	sbi_memcpy(&ctx->trap_ctx, trap_ctx, sizeof(*trap_ctx));
@@ -170,6 +187,10 @@ static int hart_context_init(u32 hartindex)
 {
 	struct hart_context *ctx;
 	struct sbi_domain *dom;
+	unsigned long vlenb = vector_vlenb();
+
+	/* Calculate size: base struct + 32 registers of vlenb size */
+	size_t vec_size = sizeof(struct sbi_vector_context) + (32 * vlenb);
 
 	sbi_domain_for_each(dom) {
 		if (!sbi_hartmask_test_hartindex(hartindex,
@@ -179,6 +200,13 @@ static int hart_context_init(u32 hartindex)
 		ctx = sbi_zalloc(sizeof(struct hart_context));
 		if (!ctx)
 			return SBI_ENOMEM;
+
+		/* Allocate the vector context pointer */
+		ctx->vec_ctx = sbi_zalloc(vec_size);
+		if (!ctx->vec_ctx) {
+			sbi_free(ctx);
+			return SBI_ENOMEM;
+		}
 
 		/* Bind context and domain */
 		ctx->dom = dom;
