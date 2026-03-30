@@ -67,6 +67,9 @@ libsbi-objs-$(CONFIG_SBI_ECALL_MPXY) += sbi_ecall_mpxy.o
 carray-sbi_ecall_exts-$(CONFIG_SBI_ECALL_VIRQ) += ecall_virq
 libsbi-objs-$(CONFIG_SBI_ECALL_VIRQ) += sbi_ecall_virq.o
 
+carray-sbi_ecall_exts-$(CONFIG_SBI_CONTEXT_SWITCH) += ecall_context
+libsbi-objs-$(CONFIG_SBI_CONTEXT_SWITCH) += sbi_ecall_context.o
+
 libsbi-objs-y += sbi_bitmap.o
 libsbi-objs-y += sbi_bitops.o
 libsbi-objs-y += sbi_console.o

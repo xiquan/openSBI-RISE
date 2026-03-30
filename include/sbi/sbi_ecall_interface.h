@@ -38,6 +38,7 @@
 #define SBI_EXT_SSE				0x535345
 #define SBI_EXT_FWFT				0x46574654
 #define SBI_EXT_MPXY				0x4D505859
+#define SBI_EXT_CONTEXT                         0x54455354
 
 /* SBI function IDs for BASE extension*/
 #define SBI_EXT_BASE_GET_SPEC_VERSION		0x0
@@ -505,6 +506,13 @@ enum sbi_sse_state {
 #define SBI_EXT_VENDOR_END			0x09FFFFFF
 #define SBI_EXT_FIRMWARE_START			0x0A000000
 #define SBI_EXT_FIRMWARE_END			0x0AFFFFFF
+
+//#ifdef CONFIG_SBI_CONTEXT_SWITCH
+/* SBI function IDs for TEST extension */
+#define SBI_EXT_CONTEXT_ENTER 0x0
+#define SBI_EXT_CONTEXT_EXIT  0x1
+
+//#endif
 
 /* SBI return error codes */
 #define SBI_SUCCESS				0
