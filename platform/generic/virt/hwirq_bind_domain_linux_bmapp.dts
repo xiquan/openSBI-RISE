@@ -21,6 +21,12 @@
 					order = <24>;
 				};
 
+                                d2_bmapp_ram: memregion_domain2_bmapp_ram {
+                                        compatible = "opensbi,domain,memregion";
+                                        base  = <0x0 0x89000000>;
+                                        order = <24>;
+                                };
+
 				/*
 				 * Domain instance:
 				 * - possible-harts = <cpu0 phandle> (cpu@0 phandle is 1)
@@ -57,6 +63,20 @@
 					next-arg1 = <0x0 0x0>;
 					next-mode = <0x1>;
 				};
+
+		                domain2: domain2 {
+                                        compatible = "opensbi,domain,instance";
+
+                                        possible-harts = <0x01>;
+                                        boot-hart      = <0x01>;
+
+                                        regions = <&d2_bmapp_ram 0x3f>,
+                                                  <&d1_uart_mmio 0x3f>;
+
+                                        next-addr = <0x0 0x89000000>;
+                                        next-arg1 = <0x0 0x2>;
+                                        next-mode = <0x1>;
+                                };
 			};
 		};
 	};
