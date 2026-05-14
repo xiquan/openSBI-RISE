@@ -344,7 +344,14 @@ void sbi_irqchip_exit(struct sbi_scratch *scratch)
 
 int sbi_irqchip_notify_smode_set(void)
 {
+	unsigned long mip_before;
+	unsigned long mip_after;
+
+	mip_before = csr_read(CSR_MIP);
 	csr_set(CSR_MIP, MIP_SEIP);
+	mip_after = csr_read(CSR_MIP);
+	sbi_printf("[IRQCHIP] Set mip.SEIP (mip before=0x%lx, after=0x%lx)\n",
+		   mip_before, mip_after);
 	return 0;
 }
 

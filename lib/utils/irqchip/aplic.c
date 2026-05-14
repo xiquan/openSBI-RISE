@@ -12,6 +12,8 @@
 #include <sbi/sbi_console.h>
 #include <sbi/sbi_domain.h>
 #include <sbi/sbi_error.h>
+#include <sbi/sbi_heap.h>
+#include <sbi/sbi_virq.h>
 #include <sbi_utils/irqchip/aplic.h>
 
 #define APLIC_MAX_IDC			(1UL << 14)
@@ -427,6 +429,14 @@ static int aplic_hwirq_claim(struct sbi_irqchip_device *chip, u32 *hwirq)
 	 * ID==0 means spurious interrupt (spec-defined).
 	 */
 	v = readl(idc + APLIC_IDC_CLAIMI); /* dequeue */
+#if defined(APLIC_QEMU_WIRED_TEST) || defined(APLIC_QEMU_VIRQ_TEST)
+	/*
+	 * QEMU's APLIC model may keep stale pending state after the first
+	 * CLAIMI read, so re-read once and ignore the transient mismatch.
+	 */
+	if (readl(idc + APLIC_IDC_CLAIMI) != v)
+		return SBI_ENOENT;
+#endif
 
 	id = (v >> APLIC_IDC_TOPI_ID_SHIFT) & APLIC_IDC_TOPI_ID_MASK;
 
@@ -441,6 +451,22 @@ static int aplic_hwirq_claim(struct sbi_irqchip_device *chip, u32 *hwirq)
 	*hwirq = id;
 
 	return SBI_OK;
+}
+
+static void aplic_hwirq_eoi(struct sbi_irqchip_device *chip, u32 hwirq)
+{
+	struct aplic_data *aplic = aplic_irqchip_to_data(chip);
+
+	if (!aplic || !aplic->addr)
+		return;
+
+	/*
+	 * CLRIPNUM is a domain register, not an IDC-local register.
+	 * For level IRQs, CLAIMI may re-pend the source while the line is still
+	 * asserted, so completion must clear the domain pending bit after the
+	 * payload drains the device.
+	 */
+	writel(hwirq, (void *)(aplic->addr + APLIC_CLRIPNUM));
 }
 
 static void aplic_set_target(struct aplic_data *aplic, u32 hwirq, u32 idc_index)
@@ -608,6 +634,7 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 	aplic->irqchip.num_hwirq = aplic->num_source + 1;
 	aplic->irqchip.hwirq_mask = aplic_hwirq_mask;
 	aplic->irqchip.hwirq_unmask = aplic_hwirq_unmask;
+	aplic->irqchip.hwirq_eoi = aplic_hwirq_eoi;
 	/*
 	 * Only the domain that directly injects interrupts into M-mode external
 	 * interrupt line should provide process_hwirqs().
@@ -636,6 +663,46 @@ int aplic_cold_irqchip_init(struct aplic_data *aplic)
 
 		/* Enable test in M-mode before jumping to any payload */
 		aplic_hwirq_test_run(aplic->addr);
+	}
+#elif APLIC_QEMU_VIRQ_TEST
+	if (aplic_mmode_direct(aplic) &&
+	    !aplic_hwirq_delegated(aplic, APLIC_QEMU_TEST_HWIRQ)) {
+		struct sbi_virq_courier_ctx *ctx;
+		u32 hwirq;
+
+		if (!sbi_virq_is_inited()) {
+			rc = sbi_virq_init(aplic->num_source);
+			if (rc)
+				return rc;
+		}
+
+		if (aplic->hwirq_target_hartindex) {
+			for (hwirq = 1; hwirq <= aplic->num_source; hwirq++) {
+				u32 hartindex = aplic->hwirq_target_hartindex[hwirq];
+				int idc_index;
+
+				if (hartindex == -1U)
+					continue;
+
+				idc_index = aplic_hartindex_to_idc_index(aplic, hartindex);
+				if (idc_index < 0)
+					return idc_index;
+
+				aplic_set_target(aplic, hwirq, (u32)idc_index);
+			}
+		}
+
+		ctx = sbi_zalloc(sizeof(*ctx));
+		if (!ctx)
+			return SBI_ENOMEM;
+
+		ctx->chip = &aplic->irqchip;
+		rc = sbi_irqchip_register_handler(&aplic->irqchip,
+						  APLIC_QEMU_TEST_HWIRQ, 1,
+						  sbi_virq_courier_handler,
+						  ctx);
+		if (rc)
+			return rc;
 	}
 #endif
 	return 0;
